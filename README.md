@@ -12,11 +12,17 @@ This project is a terminal CLI from [Not Operations](https://notoperations.com/l
 
 ## Install
 
+Before you run the install command, make sure your computer has:
+
+- **Node.js 20 or newer**. Node.js is not installed by default on most computers. Install it from [nodejs.org](https://nodejs.org/); it includes the `npm` command used below.
+- A working OS keychain: macOS Keychain, Windows Credential Manager, or a Linux Secret Service/keyring.
+- A browser and internet access for the Clio login flow.
+
 ```bash
 npm i -g not-manage && not-manage
 ```
 
-The package does not run install-time scripts. `not-manage` opens in help-first mode so you can inspect commands before changing local state.
+`not-manage` itself does not run install-time scripts. npm may still perform normal dependency installation, including the secure keychain dependency used to store credentials locally. `not-manage` opens in help-first mode so you can inspect commands before changing local state.
 
 What happens next:
 
