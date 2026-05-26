@@ -3,7 +3,10 @@ const {
   fetchResourcePage,
   getValidAccessToken,
 } = require("./clio-api");
+const { readIdsInput } = require("./agent-input");
 const { fetchPages } = require("./resource-utils");
+const { maybeCompactPayload } = require("./compact-output");
+const { UsageError } = require("./cli-errors");
 const { maybeRedactData, maybeRedactPayload } = require("./redaction");
 const { getConfig, getTokenSet } = require("./store");
 
@@ -44,6 +47,16 @@ async function fetchDefaultItemPayload({ accessToken, apiPath, config, id, query
   return fetchResourceById(config, accessToken, apiPath, id, query);
 }
 
+function buildGetJsonEnvelope(items, requestedCount) {
+  return {
+    data: items,
+    meta: {
+      requested_count: requestedCount,
+      returned_count: items.length,
+    },
+  };
+}
+
 function createListCommand(commandConfig) {
   const {
     apiPath,
@@ -69,7 +82,10 @@ function createListCommand(commandConfig) {
       options,
       query,
     });
-    const data = maybeRedactData(result.data, options, redactionResourceType);
+    const data = maybeCompactPayload(
+      maybeRedactData(result.data, options, redactionResourceType),
+      options
+    );
 
     if (options.json) {
       const jsonMeta = buildJsonMeta ? buildJsonMeta({ data, options, result }) : {};
@@ -105,11 +121,62 @@ function createGetCommand(commandConfig) {
   } = commandConfig;
 
   return async function getCommand(options = {}) {
-    if (!options.id) {
-      throw new Error(usage);
+    if (!options.id && !options.idsFile) {
+      throw new UsageError(usage, {
+        code: "missing_resource_id",
+        hint: usage.replace(/^Usage:\s*/, ""),
+        details: { missing: ["id"] },
+      });
     }
 
     const { accessToken, config } = await getAuthContext();
+
+    if (options.idsFile) {
+      if (options.id) {
+        throw new UsageError("Pass either an ID argument or `--ids-file`, not both.", {
+          code: "conflicting_id_inputs",
+          hint: "Use `not-manage <resource> get <id>` or `not-manage <resource> get --ids-file ids.txt --json`.",
+        });
+      }
+      if (!options.json) {
+        throw new UsageError("Bulk `get` from `--ids-file` requires `--json`.", {
+          code: "json_required_for_bulk_get",
+          hint: "Re-run with `--json` or `--agent`.",
+        });
+      }
+
+      const ids = await readIdsInput(options.idsFile);
+      if (ids.length === 0) {
+        throw new UsageError("Bulk `get` did not receive any IDs.", {
+          code: "missing_resource_id",
+          hint: "Provide one ID per line, a JSON array of IDs, or objects with an `id` field.",
+          details: { missing: ["id"] },
+        });
+      }
+
+      const items = [];
+      for (const id of ids) {
+        const payload = await fetchItemPayload({
+          accessToken,
+          apiPath,
+          config,
+          id,
+          options,
+          query: {
+            fields: options.fields || defaultFields,
+          },
+        });
+        const redactedPayload = maybeCompactPayload(
+          maybeRedactPayload(payload, options, redactionResourceType),
+          options
+        );
+        items.push(redactedPayload?.data ?? redactedPayload);
+      }
+
+      console.log(JSON.stringify(buildGetJsonEnvelope(items, ids.length), null, options.compact ? 0 : 2));
+      return;
+    }
+
     const payload = await fetchItemPayload({
       accessToken,
       apiPath,
@@ -120,7 +187,10 @@ function createGetCommand(commandConfig) {
         fields: options.fields || defaultFields,
       },
     });
-    const redactedPayload = maybeRedactPayload(payload, options, redactionResourceType);
+    const redactedPayload = maybeCompactPayload(
+      maybeRedactPayload(payload, options, redactionResourceType),
+      options
+    );
 
     if (options.json) {
       console.log(JSON.stringify(redactedPayload, null, 2));
@@ -132,6 +202,7 @@ function createGetCommand(commandConfig) {
 }
 
 module.exports = {
+  buildGetJsonEnvelope,
   buildListJsonEnvelope,
   buildSummaryMessage,
   createGetCommand,

@@ -7,6 +7,7 @@ const {
   DEFAULT_REGION,
   REGIONS,
 } = require("./constants");
+const { AuthError, UsageError } = require("./cli-errors");
 const {
   authorizeUrl,
   deauthorize,
@@ -151,7 +152,7 @@ function rewriteOAuthError(error, config) {
     error && typeof error.clioErrorCode === "string" ? error.clioErrorCode : null;
 
   if (clioErrorCode === "invalid_client" || message.includes("invalid_client")) {
-    return new Error(
+    return new AuthError(
       [
         "Clio rejected the app credentials during OAuth token exchange (`invalid_client`).",
         ...formatConfigSummary(config),
@@ -162,7 +163,11 @@ function rewriteOAuthError(error, config) {
         "- The redirect URI registered in the Clio app does not exactly match the value above.",
         "Run `not-manage auth setup` again and copy the App Key and App Secret from the same Clio developer app.",
         `Clio response: ${message}`,
-      ].join("\n")
+      ].join("\n"),
+      {
+        code: "invalid_client_credentials",
+        hint: "Run `not-manage auth setup` with the App Key and App Secret from the same Clio developer app.",
+      }
     );
   }
 
@@ -226,7 +231,11 @@ function buildAuthSetupUsage() {
 
 function requireInteractiveSetupFlag(flagName, details) {
   const prefix = `\`${flagName}\` is required outside an interactive terminal.`;
-  return new Error(details ? `${prefix}\n${details}` : prefix);
+  return new UsageError(details ? `${prefix}\n${details}` : prefix, {
+    code: "missing_interactive_setup_flag",
+    hint: "not-manage auth setup --help",
+    details: { missing_flags: [flagName] },
+  });
 }
 
 function buildRegionOptions() {
@@ -244,6 +253,7 @@ function normalizeSetupOptions(options = {}) {
     clientId: normalizeOptionalText(options.clientId),
     clientSecret: normalizeOptionalText(options.clientSecret),
     confirmConfidentiality: options.confirmConfidentiality === true,
+    noInput: options.noInput === true,
     openBrowser: typeof options.openBrowser === "boolean" ? options.openBrowser : undefined,
     redirectUri: redirectUri ? parseRedirectUri(redirectUri) : DEFAULT_REDIRECT_URI,
     region: region ? normalizeRegion(region) : undefined,
@@ -251,20 +261,47 @@ function normalizeSetupOptions(options = {}) {
 }
 
 function buildMissingSetupOptionsError(missingFlags) {
-  return new Error(
+  return new UsageError(
     [
       `Missing required setup options: ${missingFlags.join(", ")}.`,
       buildAuthSetupUsage(),
-    ].join("\n")
+    ].join("\n"),
+    {
+      code: "missing_setup_options",
+      hint: "not-manage auth setup --help",
+      details: { missing_flags: missingFlags },
+    }
   );
 }
 
 function buildMissingRevokeConfirmationError() {
-  return new Error(
+  return new UsageError(
     [
       "`not-manage auth revoke` needs confirmation before it clears tokens.",
       "Re-run with `--yes` to perform the revoke, or `--dry-run` to inspect what would happen.",
-    ].join("\n")
+    ].join("\n"),
+    {
+      code: "confirmation_required",
+      hint: "not-manage auth revoke --dry-run",
+    }
+  );
+}
+
+function buildEmptySetupValueError(label, flagName) {
+  return new UsageError(`${label} is required.`, {
+    code: "missing_setup_options",
+    hint: "not-manage auth setup --help",
+    details: { missing_flags: [flagName] },
+  });
+}
+
+function sameSavedConfig(existingConfig, configInput) {
+  return Boolean(
+    existingConfig &&
+      existingConfig.region === configInput.region &&
+      existingConfig.clientId === configInput.clientId &&
+      existingConfig.clientSecret === configInput.clientSecret &&
+      existingConfig.redirectUri === configInput.redirectUri
   );
 }
 
@@ -291,7 +328,7 @@ async function resolveSetupClientId(rl, options) {
 
   const clientId = normalizeOptionalText(await ask(rl, "App Key / Client ID"));
   if (!clientId) {
-    throw new Error("App Key / Client ID is required.");
+    throw buildEmptySetupValueError("App Key / Client ID", "--client-id");
   }
 
   return clientId;
@@ -308,7 +345,7 @@ async function resolveSetupClientSecret(rl, options) {
 
   const clientSecret = normalizeOptionalText(await askSecret(rl, "App Secret / Client Secret"));
   if (!clientSecret) {
-    throw new Error("App Secret / Client Secret is required.");
+    throw buildEmptySetupValueError("App Secret / Client Secret", "--client-secret");
   }
 
   return clientSecret;
@@ -394,8 +431,12 @@ async function confirmConfidentialityNotice(rl) {
     .toLowerCase();
 
   if (answer === "no") {
-    throw new Error(
-      "Setup aborted. Review your confidentiality and client-sharing requirements, then rerun `not-manage auth setup`."
+    throw new UsageError(
+      "Setup aborted. Review your confidentiality and client-sharing requirements, then rerun `not-manage auth setup`.",
+      {
+        code: "setup_aborted",
+        hint: "not-manage auth setup --help",
+      }
     );
   }
 }
@@ -408,10 +449,12 @@ async function authSetup(options = {}) {
   const needsPrompt =
     !normalizedOptions.confirmConfidentiality ||
     !normalizedOptions.clientId ||
-    !normalizedOptions.clientSecret ||
-    normalizedOptions.openBrowser === undefined;
+    !normalizedOptions.clientSecret;
 
-  const configInput = await (needsPrompt && process.stdin.isTTY && process.stdout.isTTY
+  const configInput = await (needsPrompt &&
+    !normalizedOptions.noInput &&
+    process.stdin.isTTY &&
+    process.stdout.isTTY
     ? withPrompt(async (rl) => {
         await ensureConfidentialityNoticeAcknowledged(rl, normalizedOptions);
 
@@ -469,11 +512,18 @@ async function authSetup(options = {}) {
         };
       })());
 
+  const existingConfig = await findConfig();
+  const configChanged = !sameSavedConfig(existingConfig, configInput);
   const saved = await saveConfig(configInput);
-  await clearTokenSet();
+  if (configChanged) {
+    await clearTokenSet();
+  }
 
   console.log("");
   console.log(bold("Your credentials have been securely saved on your local machine in the keychain."));
+  if (!configChanged) {
+    console.log(dim("Existing OAuth token preserved because the saved app credentials did not change."));
+  }
   console.log(dim(`Region: ${saved.region} (${REGIONS[saved.region].label})`));
   console.log("");
   printSetupLinks(saved.region, saved.redirectUri);

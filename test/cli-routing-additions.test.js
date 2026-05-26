@@ -1,4 +1,6 @@
 const path = require("node:path");
+const fs = require("node:fs/promises");
+const os = require("node:os");
 const test = require("node:test");
 const assert = require("node:assert/strict");
 
@@ -325,6 +327,79 @@ test("cli accepts singular aliases for bill get", async () => {
     ]);
   } finally {
     restore();
+  }
+});
+
+test("cli --agent applies JSON and compact defaults to resource commands", async () => {
+  const { calls, restore, run } = loadCli();
+
+  try {
+    await run(["--agent", "contact", "get", "12345"]);
+
+    assert.deepStrictEqual(calls.contactsGet, [
+      {
+        compact: true,
+        fields: undefined,
+        id: "12345",
+        json: true,
+        redacted: true,
+      },
+    ]);
+  } finally {
+    restore();
+  }
+});
+
+test("cli routes --stdin as bulk get ID input", async () => {
+  const { calls, restore, run } = loadCli();
+
+  try {
+    await run(["contacts", "get", "--stdin", "--json"]);
+
+    assert.deepStrictEqual(calls.contactsGet, [
+      {
+        fields: undefined,
+        id: undefined,
+        idsFile: "-",
+        json: true,
+        redacted: true,
+      },
+    ]);
+  } finally {
+    restore();
+  }
+});
+
+test("cli merges resource options from --options-file with CLI flags taking precedence", async () => {
+  const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "not-manage-options-"));
+  const optionsPath = path.join(tempDir, "filters.json");
+  await fs.writeFile(
+    optionsPath,
+    JSON.stringify({
+      limit: "5",
+      status: "open",
+    })
+  );
+  const { calls, restore, run } = loadCli();
+
+  try {
+    await run([
+      "matters",
+      "list",
+      "--options-file",
+      optionsPath,
+      "--status",
+      "closed",
+      "--json",
+    ]);
+
+    assert.equal(calls.mattersList.length, 1);
+    assert.equal(calls.mattersList[0].limit, "5");
+    assert.equal(calls.mattersList[0].status, "closed");
+    assert.equal(calls.mattersList[0].json, true);
+  } finally {
+    restore();
+    await fs.rm(tempDir, { force: true, recursive: true });
   }
 });
 

@@ -6,6 +6,7 @@ const {
 } = require("./resource-display");
 const { buildListQueryFromResource } = require("./resource-query-builder");
 const { createGetCommand, createListCommand } = require("./resource-command-runner");
+const { getResourceMetadata } = require("./resource-metadata");
 
 const RESOURCE_HANDLERS = {
   activities: {
@@ -21,7 +22,7 @@ const RESOURCE_HANDLERS = {
 const GENERIC_HANDLER_CACHE = new Map();
 
 function createGenericHandlers(resourceMetadata) {
-  if (!resourceMetadata || !resourceMetadata.display) {
+  if (!resourceMetadata) {
     return null;
   }
 
@@ -30,15 +31,23 @@ function createGenericHandlers(resourceMetadata) {
     return cached;
   }
 
+  const displayMetadata =
+    resourceMetadata.display
+      ? resourceMetadata
+      : getResourceMetadata(resourceMetadata.handlerKey);
+  if (!displayMetadata?.display) {
+    return null;
+  }
+
   const handlers = {};
 
-  if (resourceMetadata.capabilities.list.enabled && resourceMetadata.display.list) {
-    const printList = createListPrinter(resourceMetadata.display.list);
+  if (resourceMetadata.capabilities.list.enabled && displayMetadata.display.list) {
+    const printList = createListPrinter(displayMetadata.display.list);
     handlers.list = createListCommand({
       apiPath: resourceMetadata.apiPath,
       buildQuery: (options) =>
         buildListQueryFromResource(resourceMetadata, options, resourceMetadata.listQuery),
-      formatRow: resourceMetadata.display.list.formatRow,
+      formatRow: displayMetadata.display.list.formatRow,
       pluralLabel: resourceMetadata.summaryLabels.plural,
       printList,
       redactionResourceType: resourceMetadata.redaction.resourceType,
@@ -46,8 +55,8 @@ function createGenericHandlers(resourceMetadata) {
     });
   }
 
-  if (resourceMetadata.capabilities.get.enabled && resourceMetadata.display.get) {
-    const printItem = createDetailPrinter(resourceMetadata.display.get);
+  if (resourceMetadata.capabilities.get.enabled && displayMetadata.display.get) {
+    const printItem = createDetailPrinter(displayMetadata.display.get);
     handlers.get = createGetCommand({
       apiPath: resourceMetadata.apiPath,
       defaultFields: resourceMetadata.defaultFields.get,
