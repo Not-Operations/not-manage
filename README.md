@@ -112,6 +112,8 @@ not-manage auth setup --confirm-confidentiality --region us --client-id <app-key
 
 ```bash
 not-manage setup
+not-manage doctor
+not-manage agent-context
 not-manage auth setup
 not-manage auth login
 not-manage auth status
@@ -119,6 +121,27 @@ not-manage whoami
 not-manage auth revoke --dry-run
 not-manage auth revoke --yes
 ```
+
+## Agent-friendly output
+
+Use `--agent` with any command to apply machine-friendly defaults:
+
+```bash
+not-manage --agent contacts list --query "acme"
+```
+
+`--agent` implies `--json`, `--compact`, `--no-input`, `--no-color`, and `--yes`. Use `--compact` by itself when you want reduced JSON fields without changing confirmation behavior.
+
+`not-manage agent-context` emits a machine-readable command map for agents. `not-manage doctor --json` reports local setup, token state, and Clio connectivity; add `--fail-on warn` for CI-style checks.
+
+Agents can also pass structured inputs without shell-escaping every filter:
+
+```bash
+not-manage --agent matters list --options-file filters.json
+printf "123\n456\n" | not-manage --agent contacts get --stdin
+```
+
+`--options-file <path|->` merges a JSON object into resource command options, with explicit CLI flags taking precedence. `get` commands also accept `--ids-file <path|->` or `--stdin` for bulk read-only lookups.
 
 ## Resource command reference
 

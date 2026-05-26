@@ -754,14 +754,9 @@ test("cli prints help when no args are provided and onboarding is not needed", a
     assert.equal(calls.maybeRunSetupOnFirstUse, 0);
     assert.ok(logs.includes("Usage:"));
     assert.ok(logs.includes("  not-manage <command> [options]"));
-    assert.match(
-      output,
-      /conversation-messages list\s+List conversation messages for a conversation \(requires --conversation-id\)/
-    );
-    assert.match(
-      output,
-      /notes list\s+List notes with filters and pagination \(requires --type\)/
-    );
+    assert.match(output, /agent-context\s+Machine-readable command\/resource catalog/);
+    assert.match(output, /<resource>\s+Read Clio resources with list\/get subcommands/);
+    assert.match(output, /Run `not-manage agent-context` for the full machine-readable catalog/);
   } finally {
     restore();
   }

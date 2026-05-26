@@ -10,6 +10,8 @@ const {
 test("generic read-only handlers are available for new resources", () => {
   assert.equal(typeof getResourceHandler(getResourceMetadata("bills"), "list"), "function");
   assert.equal(typeof getResourceHandler(getResourceMetadata("bills"), "get"), "function");
+  assert.equal(typeof getResourceHandler(getResourceMetadata("invoices"), "list"), "function");
+  assert.equal(typeof getResourceHandler(getResourceMetadata("invoices"), "get"), "function");
   assert.equal(
     typeof getResourceHandler(getResourceMetadata("billable-clients"), "list"),
     "function"

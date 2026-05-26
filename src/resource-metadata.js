@@ -2217,9 +2217,27 @@ function listRequiredOptionFlags(resourceMetadata, sub) {
   });
 }
 
+function findMissingRequiredOptions(resourceMetadata, sub, options = {}) {
+  if (!resourceMetadata) {
+    return [];
+  }
+
+  const requiredOptions = resourceMetadata.capabilities?.[sub]?.requiredOptions || [];
+  return requiredOptions
+    .filter((propertyName) => {
+      const value = options[propertyName];
+      return value === undefined || value === null || value === "";
+    })
+    .map((propertyName) => {
+      const optionName = resourceMetadata.optionSchema?.[sub]?.[propertyName]?.option;
+      return optionName ? `--${optionName}` : `--${propertyName}`;
+    });
+}
+
 module.exports = {
   RESOURCE_METADATA,
   RESOURCE_ORDER,
+  findMissingRequiredOptions,
   getResourceMetadata,
   listResourceMetadata,
   listRequiredOptionFlags,
